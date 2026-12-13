@@ -4,26 +4,25 @@ declare(strict_types=1);
 
 namespace GlsPoland\Shipping\Plugin;
 
-use Magento\Framework\Exception\InputException;
 use Magento\Quote\Api\CartRepositoryInterface;
 use Magento\Quote\Api\Data\CartExtensionFactory;
 use Magento\Quote\Api\Data\CartInterface;
 
 class CartRepositoryPlugin
 {
-    /** Lengths follow the quote/sales_order columns in etc/db_schema.xml. */
-    private const TEXT_FIELD_MAX_LENGTHS = [
+    /**
+     * Display-only parcel shop fields and their column lengths (etc/db_schema.xml, quote and sales_order).
+     * The parcel shop ID is not listed: it is sent to GLS as-is and must never be altered.
+     */
+    private const DISPLAY_FIELD_MAX_LENGTHS = [
         'gls_poland_parcel_shop_name1' => 50,
         'gls_poland_parcel_shop_name2' => 50,
         'gls_poland_parcel_shop_name3' => 50,
+        'gls_poland_parcel_shop_country' => 10,
+        'gls_poland_parcel_shop_zipcode' => 20,
         'gls_poland_parcel_shop_city' => 35,
         'gls_poland_parcel_shop_street' => 60,
     ];
-
-    /** Coded fields are rejected (not truncated) when malformed or longer than their column. */
-    private const ID_PATTERN = '/^[A-Za-z0-9_-]{1,30}$/';
-    private const COUNTRY_PATTERN = '/^[A-Za-z]{2}$/';
-    private const ZIPCODE_PATTERN = '/^[A-Za-z0-9 -]{1,20}$/';
 
     /** @var CartExtensionFactory */
     protected CartExtensionFactory $extensionFactory;
@@ -102,28 +101,30 @@ class CartRepositoryPlugin
      * @param CartRepositoryInterface $subject
      * @param CartInterface $cart
      * @return CartInterface[]
-     * @throws InputException
      */
     public function beforeSave(CartRepositoryInterface $subject, CartInterface $cart): array
     {
         $extensionAttributes = $cart->getExtensionAttributes() ?: $this->extensionFactory->create();
 
         if ($extensionAttributes !== null && $extensionAttributes->getGlsPolandParcelShopId() !== null) {
-            $parcelShopData = $this->validateParcelShopData(
-                [
-                    'gls_poland_parcel_shop_id' => $extensionAttributes->getGlsPolandParcelShopId(),
-                    'gls_poland_parcel_shop_name1' => $extensionAttributes->getGlsPolandParcelShopName1(),
-                    'gls_poland_parcel_shop_name2' => $extensionAttributes->getGlsPolandParcelShopName2(),
-                    'gls_poland_parcel_shop_name3' => $extensionAttributes->getGlsPolandParcelShopName3(),
-                    'gls_poland_parcel_shop_country' => $extensionAttributes->getGlsPolandParcelShopCountry(),
-                    'gls_poland_parcel_shop_zipcode' => $extensionAttributes->getGlsPolandParcelShopZipcode(),
-                    'gls_poland_parcel_shop_city' => $extensionAttributes->getGlsPolandParcelShopCity(),
-                    'gls_poland_parcel_shop_street' => $extensionAttributes->getGlsPolandParcelShopStreet(),
-                ]
-            );
+            // The ID is stored exactly as received: it is what GLS uses for delivery.
+            $cart->setData('gls_poland_parcel_shop_id', $extensionAttributes->getGlsPolandParcelShopId());
 
-            foreach ($parcelShopData as $column => $value) {
-                $cart->setData($column, $value);
+            $displayFields = [
+                'gls_poland_parcel_shop_name1' => $extensionAttributes->getGlsPolandParcelShopName1(),
+                'gls_poland_parcel_shop_name2' => $extensionAttributes->getGlsPolandParcelShopName2(),
+                'gls_poland_parcel_shop_name3' => $extensionAttributes->getGlsPolandParcelShopName3(),
+                'gls_poland_parcel_shop_country' => $extensionAttributes->getGlsPolandParcelShopCountry(),
+                'gls_poland_parcel_shop_zipcode' => $extensionAttributes->getGlsPolandParcelShopZipcode(),
+                'gls_poland_parcel_shop_city' => $extensionAttributes->getGlsPolandParcelShopCity(),
+                'gls_poland_parcel_shop_street' => $extensionAttributes->getGlsPolandParcelShopStreet(),
+            ];
+
+            foreach ($displayFields as $column => $value) {
+                $cart->setData(
+                    $column,
+                    $this->sanitiseDisplayValue($value, self::DISPLAY_FIELD_MAX_LENGTHS[$column])
+                );
             }
         }
 
@@ -131,77 +132,28 @@ class CartRepositoryPlugin
     }
 
     /**
-     * Validate and normalise parcel shop data before it is stored on the cart (and later the order).
+     * Make a display-only value safe to store; never rejects data.
      *
-     * These values are writable by customers through PUT /V1/carts/mine, so they are checked by
-     * format only (no GLS lookup): only the ID is sent to GLS, and must look like a GLS ID; display
-     * fields are trimmed, stripped of control characters and cut to their column length. An empty ID
-     * clears the selection.
-     *
-     * @param array $data
-     * @return array
-     * @throws InputException
-     */
-    private function validateParcelShopData(array $data): array
-    {
-        $parcelShopId = $this->normaliseText($data['gls_poland_parcel_shop_id']);
-
-        if ($parcelShopId === null) {
-            return array_fill_keys(array_keys($data), null);
-        }
-
-        if (!preg_match(self::ID_PATTERN, $parcelShopId)) {
-            throw new InputException(__('Invalid GLS parcel shop ID.'));
-        }
-
-        $result = ['gls_poland_parcel_shop_id' => $parcelShopId];
-
-        foreach (self::TEXT_FIELD_MAX_LENGTHS as $column => $maxLength) {
-            $result[$column] = $this->normaliseText($data[$column] ?? null, $maxLength);
-        }
-
-        $country = $this->normaliseText($data['gls_poland_parcel_shop_country'] ?? null);
-
-        if ($country !== null && !preg_match(self::COUNTRY_PATTERN, $country)) {
-            throw new InputException(__('Invalid GLS parcel shop country.'));
-        }
-
-        $zipcode = $this->normaliseText($data['gls_poland_parcel_shop_zipcode'] ?? null);
-
-        if ($zipcode !== null && !preg_match(self::ZIPCODE_PATTERN, $zipcode)) {
-            throw new InputException(__('Invalid GLS parcel shop zipcode.'));
-        }
-
-        $result['gls_poland_parcel_shop_country'] = $country !== null ? strtoupper($country) : null;
-        $result['gls_poland_parcel_shop_zipcode'] = $zipcode;
-
-        return $result;
-    }
-
-    /**
-     * Trim, replace control characters and optionally cut to a maximum length; empty becomes null.
+     * These fields come from GLS (checkout) but are also writable by customers through
+     * PUT /V1/carts/mine. No format is enforced, since GLS data formats are not documented here:
+     * invalid UTF-8 is scrubbed, control characters become spaces, and the value is cut to its
+     * column length (which the database would otherwise reject or truncate). Values that already
+     * fit are returned unchanged; non-string values are passed through as before.
      *
      * @param mixed $value
-     * @param int|null $maxLength Null keeps the full value (caller validates the length)
-     * @return string|null
-     * @throws InputException
+     * @param int $maxLength
+     * @return mixed
      */
-    private function normaliseText(mixed $value, ?int $maxLength = null): ?string
+    private function sanitiseDisplayValue(mixed $value, int $maxLength): mixed
     {
-        if ($value === null) {
-            return null;
+        if (!is_string($value)) {
+            return $value;
         }
 
-        if (!is_scalar($value) || !mb_check_encoding((string)$value, 'UTF-8')) {
-            throw new InputException(__('Invalid GLS parcel shop data.'));
-        }
+        $value = mb_scrub($value, 'UTF-8');
+        $value = (string)preg_replace('/[\x00-\x1F\x7F]/u', ' ', $value);
 
-        $value = trim((string)preg_replace('/[\x00-\x1F\x7F]+/u', ' ', (string)$value));
-        if ($maxLength !== null) {
-            $value = mb_substr($value, 0, $maxLength);
-        }
-
-        return $value !== '' ? $value : null;
+        return mb_strlen($value, 'UTF-8') > $maxLength ? mb_substr($value, 0, $maxLength, 'UTF-8') : $value;
     }
 
     /**

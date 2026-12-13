@@ -5,18 +5,21 @@ declare(strict_types=1);
 namespace GlsPoland\Shipping\Test\Unit\Plugin;
 
 use GlsPoland\Shipping\Plugin\CartRepositoryPlugin;
-use Magento\Framework\Exception\InputException;
 use Magento\Quote\Api\CartRepositoryInterface;
 use Magento\Quote\Api\Data\CartExtensionFactory;
 use Magento\Quote\Model\Quote;
 use PHPUnit\Framework\TestCase;
 
+/**
+ * The plugin must never reject parcel shop data: values come from GLS (formats not documented here)
+ * and are re-saved from the DB on every cart save, so a rejection would block checkout.
+ */
 class CartRepositoryPluginTest extends TestCase
 {
     private const VALID = [
         'gls_poland_parcel_shop_id' => 'PL12345',
         'gls_poland_parcel_shop_name1' => 'Kiosk Ruch',
-        'gls_poland_parcel_shop_name2' => null,
+        'gls_poland_parcel_shop_name2' => '',
         'gls_poland_parcel_shop_name3' => null,
         'gls_poland_parcel_shop_country' => 'PL',
         'gls_poland_parcel_shop_zipcode' => '00-950',
@@ -73,20 +76,28 @@ class CartRepositoryPluginTest extends TestCase
         $plugin = new CartRepositoryPlugin($this->createMock(CartExtensionFactory::class));
         $plugin->beforeSave($this->createMock(CartRepositoryInterface::class), $cart);
 
+        ksort($this->savedData);
+
         return $this->savedData;
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
+     */
+    private static function sorted(array $values): array
+    {
+        ksort($values);
+
+        return $values;
     }
 
     /**
      * @return void
      */
-    public function testValidValuesPassThrough(): void
+    public function testValidValuesAreStoredUnchanged(): void
     {
-        $saved = $this->save(self::VALID);
-        $expected = self::VALID;
-        ksort($saved);
-        ksort($expected);
-
-        $this->assertSame($expected, $saved);
+        $this->assertSame(self::sorted(self::VALID), $this->save(self::VALID));
     }
 
     /**
@@ -98,63 +109,67 @@ class CartRepositoryPluginTest extends TestCase
     }
 
     /**
-     * @return void
-     */
-    public function testEmptyIdClearsSelection(): void
-    {
-        $saved = $this->save(['gls_poland_parcel_shop_id' => '  '] + self::VALID);
-
-        $this->assertSame(array_fill_keys(array_keys(self::VALID), null), $saved);
-    }
-
-    /**
-     * @return void
-     */
-    public function testTextFieldsAreNormalised(): void
-    {
-        $saved = $this->save(
-            [
-                'gls_poland_parcel_shop_name1' => "  <b>Shop</b>\r\nInjected  ",
-                'gls_poland_parcel_shop_city' => str_repeat('ż', 100),
-                'gls_poland_parcel_shop_street' => '   ',
-                'gls_poland_parcel_shop_country' => 'pl',
-            ] + self::VALID
-        );
-
-        // Output is HTML-escaped by the templates; here we only strip control chars and enforce lengths.
-        $this->assertSame('<b>Shop</b> Injected', $saved['gls_poland_parcel_shop_name1']);
-        $this->assertSame(str_repeat('ż', 35), $saved['gls_poland_parcel_shop_city']);
-        $this->assertNull($saved['gls_poland_parcel_shop_street']);
-        $this->assertSame('PL', $saved['gls_poland_parcel_shop_country']);
-    }
-
-    /**
+     * Formats a strict validator could wrongly reject (unknown GLS formats, data stored under 0.0.34).
+     *
      * @return array<string, array{0: array<string, mixed>}>
      */
-    public static function invalidProvider(): array
+    public static function unusualButAcceptedProvider(): array
     {
         return [
-            'id too long' => [['gls_poland_parcel_shop_id' => str_repeat('A', 31)]],
-            'id with markup' => [['gls_poland_parcel_shop_id' => '<script>']],
-            'id with spaces' => [['gls_poland_parcel_shop_id' => 'PL 123']],
-            'id not scalar' => [['gls_poland_parcel_shop_id' => ['PL1']]],
-            'country too long' => [['gls_poland_parcel_shop_country' => 'POL']],
-            'country digits' => [['gls_poland_parcel_shop_country' => '12']],
-            'zipcode too long' => [['gls_poland_parcel_shop_zipcode' => str_repeat('1', 21)]],
-            'zipcode markup' => [['gls_poland_parcel_shop_zipcode' => '<img>']],
-            'invalid utf-8' => [['gls_poland_parcel_shop_name1' => "\xC3\x28"]],
+            'id with dot, slash and space' => [['gls_poland_parcel_shop_id' => 'PL.12/3 A']],
+            'id longer than 30' => [['gls_poland_parcel_shop_id' => str_repeat('A', 40)]],
+            'id with surrounding spaces' => [['gls_poland_parcel_shop_id' => ' PL123 ']],
+            'empty id' => [['gls_poland_parcel_shop_id' => '']],
+            'three-letter country' => [['gls_poland_parcel_shop_country' => 'POL']],
+            'lowercase country' => [['gls_poland_parcel_shop_country' => 'pl']],
+            'zipcode with other characters' => [['gls_poland_parcel_shop_zipcode' => 'SW1A/1AA+']],
+            'non-latin text' => [['gls_poland_parcel_shop_city' => 'Kraków – Śródmieście']],
+            'markup (escaped on output)' => [['gls_poland_parcel_shop_name1' => '<b>Shop</b> & Co']],
         ];
     }
 
     /**
-     * @dataProvider invalidProvider
+     * @dataProvider unusualButAcceptedProvider
      * @param array<string, mixed> $override
      * @return void
      */
-    public function testInvalidValuesAreRejected(array $override): void
+    public function testUnusualValuesAreNeverRejectedAndStoredUnchanged(array $override): void
     {
-        $this->expectException(InputException::class);
+        $values = $override + self::VALID;
 
-        $this->save($override + self::VALID);
+        $this->assertSame(self::sorted($values), $this->save($values));
+    }
+
+    /**
+     * @return void
+     */
+    public function testIdIsNeverModified(): void
+    {
+        $id = " PL\t1\x00 " . str_repeat('9', 40);
+
+        $saved = $this->save(['gls_poland_parcel_shop_id' => $id] + self::VALID);
+
+        $this->assertSame($id, $saved['gls_poland_parcel_shop_id']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testDisplayFieldsAreMadeSafeWithoutRejecting(): void
+    {
+        $saved = $this->save(
+            [
+                'gls_poland_parcel_shop_name1' => "Shop\r\nInjected\x00",
+                'gls_poland_parcel_shop_city' => str_repeat('ż', 100),
+                'gls_poland_parcel_shop_street' => "Bad \xC3\x28 UTF-8",
+                'gls_poland_parcel_shop_country' => str_repeat('X', 11),
+            ] + self::VALID
+        );
+
+        $this->assertSame('Shop  Injected ', $saved['gls_poland_parcel_shop_name1']);
+        $this->assertSame(str_repeat('ż', 35), $saved['gls_poland_parcel_shop_city']);
+        $this->assertTrue(mb_check_encoding($saved['gls_poland_parcel_shop_street'], 'UTF-8'));
+        $this->assertStringStartsWith('Bad ', $saved['gls_poland_parcel_shop_street']);
+        $this->assertSame(str_repeat('X', 10), $saved['gls_poland_parcel_shop_country']);
     }
 }
