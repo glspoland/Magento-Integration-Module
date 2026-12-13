@@ -8,13 +8,23 @@ use GlsPoland\Shipping\Config\Config;
 use GlsPoland\Shipping\Helper\CarrierHelper;
 use GlsPoland\Shipping\Helper\DateHelper;
 use GlsPoland\Shipping\Service\Soap\SoapRequest;
+use Magento\Framework\App\ObjectManager;
 use Magento\Framework\DataObject;
 use Magento\Sales\Api\Data\OrderInterface;
 use Magento\Sales\Model\Order\Shipment;
 use stdClass;
+use Throwable;
 
 class ApiHandler
 {
+    /** Guaranteed services per postcode rarely change; cleared with the gls_poland cache tag. */
+    public const SERVICES_GUARANTEED_CACHE_LIFETIME = 86400;
+
+    /** Read timeout (seconds) for the GLS calls made while collecting shipping rates. */
+    public const RATE_REQUEST_TIMEOUT = 5;
+
+    private const SERVICES_GUARANTEED_CACHE_PREFIX = 'gls_poland_services_guaranteed_';
+
     /** @var SoapRequest */
     private SoapRequest $soapRequest;
 
@@ -27,6 +37,12 @@ class ApiHandler
     /** @var CarrierHelper */
     private CarrierHelper $carrierHelper;
 
+    /** @var Cache */
+    private Cache $cache;
+
+    /** @var ServiceBOOLFactory */
+    private ServiceBOOLFactory $serviceBOOLFactory;
+
     /**
      * Controller constructor
      *
@@ -34,17 +50,24 @@ class ApiHandler
      * @param Config $config
      * @param DateHelper $dateHelper
      * @param CarrierHelper $carrierHelper
+     * @param Cache|null $cache
+     * @param ServiceBOOLFactory|null $serviceBOOLFactory
      */
     public function __construct(
         SoapRequest $soapRequest,
         Config $config,
         DateHelper $dateHelper,
-        CarrierHelper $carrierHelper
+        CarrierHelper $carrierHelper,
+        ?Cache $cache = null,
+        ?ServiceBOOLFactory $serviceBOOLFactory = null
     ) {
         $this->soapRequest = $soapRequest;
         $this->config = $config;
         $this->dateHelper = $dateHelper;
         $this->carrierHelper = $carrierHelper;
+        $this->cache = $cache ?? ObjectManager::getInstance()->get(Cache::class);
+        $this->serviceBOOLFactory = $serviceBOOLFactory
+            ?? ObjectManager::getInstance()->get(ServiceBOOLFactory::class);
     }
 
     /**
@@ -350,12 +373,79 @@ class ApiHandler
     /**
      * Get Services Guaranteed
      *
+     * Called on every rate request, so results are cached per postcode and the GLS round trip
+     * (login + lookup) runs with a short read timeout. Failed lookups (null) are not cached.
+     *
      * @param string $zipcode
      * @return ServiceBOOL|null
      */
     public function getServicesGuaranteed(string $zipcode): ?ServiceBOOL
     {
-        return $this->soapRequest->getServicesGuaranteed($zipcode);
+        $cacheId = $this->getServicesGuaranteedCacheId($zipcode);
+        $cached = $this->createServiceBOOLFromCache($this->cache->loadCache($cacheId, false));
+
+        if ($cached !== null) {
+            return $cached;
+        }
+
+        // SoapClient reads default_socket_timeout when it opens the connection, so this bounds the
+        // login + lookup made here without affecting label/preparing-box calls in other requests.
+        $previousTimeout = ini_get('default_socket_timeout');
+        // phpcs:ignore Magento2.Functions.DiscouragedFunction -- scoped and restored below
+        ini_set('default_socket_timeout', (string)self::RATE_REQUEST_TIMEOUT);
+
+        try {
+            $serviceBOOL = $this->soapRequest->getServicesGuaranteed($zipcode);
+        } finally {
+            if ($previousTimeout !== false) {
+                // phpcs:ignore Magento2.Functions.DiscouragedFunction
+                ini_set('default_socket_timeout', $previousTimeout);
+            }
+        }
+
+        if ($serviceBOOL !== null) {
+            $this->cache->updateCache(
+                get_object_vars($serviceBOOL),
+                $cacheId,
+                self::SERVICES_GUARANTEED_CACHE_LIFETIME
+            );
+        }
+
+        return $serviceBOOL;
+    }
+
+    /**
+     * Rebuild a ServiceBOOL from cached data; unreadable entries are treated as a cache miss.
+     *
+     * @param array|null $data
+     * @return ServiceBOOL|null
+     */
+    private function createServiceBOOLFromCache(?array $data): ?ServiceBOOL
+    {
+        if ($data === null) {
+            return null;
+        }
+
+        try {
+            return $this->serviceBOOLFactory->create($data);
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Build the cache id: per environment (WSDL) and normalised postcode.
+     *
+     * @param string $zipcode
+     * @return string
+     */
+    private function getServicesGuaranteedCacheId(string $zipcode): string
+    {
+        $normalisedZipcode = strtoupper((string)preg_replace('/[^A-Za-z0-9]/', '', $zipcode));
+
+        return self::SERVICES_GUARANTEED_CACHE_PREFIX
+            . substr(sha1($this->config->getWsdl()), 0, 8) . '_'
+            . $normalisedZipcode;
     }
 
     /**

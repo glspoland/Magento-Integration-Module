@@ -10,6 +10,12 @@ use SoapClient as SoapMagentoClient;
 
 class SoapClient
 {
+    /**
+     * TCP connect timeout (seconds) for every GLS call. Response read time is governed by
+     * default_socket_timeout, which latency-sensitive callers lower around their own calls.
+     */
+    public const CONNECTION_TIMEOUT = 10;
+
     /** @var SoapMagentoClient */
     private SoapMagentoClient $soapClient;
 
@@ -61,7 +67,10 @@ class SoapClient
      */
     public function configureClient(?string $wsdl = null): SoapMagentoClient
     {
-        $options = ['trace' => 1];
+        $options = [
+            'trace' => 1,
+            'connection_timeout' => self::CONNECTION_TIMEOUT,
+        ];
         $soapClient = $this->soapClientFactory->create(
             $wsdl ?? $this->config->getWsdl(),
             $options

@@ -252,12 +252,12 @@ class GlsShippingMethods extends AbstractCarrierOnline implements CarrierInterfa
         $shippingMethods = [];
         $serviceBOOL = null;
 
-        if ($destPostcode !== null) {
-            $serviceBOOL = $this->apiHandler->getServicesGuaranteed($destPostcode);
-        }
-
         if (!$this->config->getModuleEnable()) {
             return $shippingMethods;
+        }
+
+        if ($destPostcode !== null) {
+            $serviceBOOL = $this->apiHandler->getServicesGuaranteed($destPostcode);
         }
 
         foreach (ShippingMethods::METHODS as $shippingCode => $shippingMethod) {

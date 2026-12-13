@@ -5,7 +5,9 @@
 <script type="text/x-magento-init">
 {
     "*": {
-        "glsPointsMapGeneratorAdminPanel": {}
+        "glsPointsMapGeneratorAdminPanel": {
+            "saveUrl": "<?= $escaper->escapeJs($block->getUrl('gls_poland/parcelshop/save')) ?>"
+        }
     }
 }
 </script>

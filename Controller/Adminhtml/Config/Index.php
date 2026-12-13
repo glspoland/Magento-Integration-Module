@@ -12,6 +12,8 @@ use Magento\Framework\UrlInterface;
 
 class Index extends Action
 {
+    public const ADMIN_RESOURCE = 'GlsPoland_Shipping::gls_configuration';
+
     /** @var RedirectFactory */
     protected $resultRedirectFactory;
 

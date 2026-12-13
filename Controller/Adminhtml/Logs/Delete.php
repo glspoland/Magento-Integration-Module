@@ -16,6 +16,8 @@ use Magento\Ui\Component\MassAction\Filter;
 
 class Delete extends Action
 {
+    public const ADMIN_RESOURCE = 'GlsPoland_Shipping::gls_logs';
+
     /** @var Log */
     protected Log $log;
 

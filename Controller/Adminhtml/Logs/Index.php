@@ -11,6 +11,8 @@ use Magento\Framework\View\Result\PageFactory;
 
 class Index extends Action
 {
+    public const ADMIN_RESOURCE = 'GlsPoland_Shipping::gls_logs';
+
     /** @var PageFactory */
     protected PageFactory $resultPageFactory;
 
@@ -48,6 +50,6 @@ class Index extends Action
      */
     protected function _isAllowed(): bool
     {
-        return $this->_authorization->isAllowed('GlsPoland_Shipping::logs');
+        return $this->_authorization->isAllowed(self::ADMIN_RESOURCE);
     }
 }

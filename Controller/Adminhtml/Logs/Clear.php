@@ -15,6 +15,8 @@ use Magento\Framework\Message\ManagerInterface;
 
 class Clear extends Action
 {
+    public const ADMIN_RESOURCE = 'GlsPoland_Shipping::gls_logs';
+
     /** @var Log */
     protected Log $log;
 
