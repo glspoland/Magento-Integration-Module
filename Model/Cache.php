@@ -52,11 +52,12 @@ class Cache
      *
      * @param mixed $data
      * @param string $identifier
+     * @param int|null $lifetime Seconds; null keeps the cache backend default
      * @return void
      */
-    public function updateCache(mixed $data, string $identifier): void
+    public function updateCache(mixed $data, string $identifier, ?int $lifetime = null): void
     {
-        $this->cache->save($this->serializer->serialize($data), $identifier, self::CACHE_TAG);
+        $this->cache->save($this->serializer->serialize($data), $identifier, self::CACHE_TAG, $lifetime);
     }
 
     /**

@@ -144,7 +144,8 @@ class SoapSession
     public function logout(): bool
     {
         try {
-            $session = $this->getSoapSession();
+            // Read the property directly: getSoapSession() would log in just to log out again.
+            $session = $this->soapSession;
 
             if ($session === null) {
                 return false;
@@ -157,7 +158,7 @@ class SoapSession
 
             if (isset($response->return->session)
                 && is_string($response->return->session)
-                && $response->return->session === $this->getSoapSession()
+                && $response->return->session === $session
             ) {
                 $this->unsetSoapSession();
 

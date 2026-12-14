@@ -139,3 +139,6 @@
 "err_cons_srv_sds_receiver_phone_is_invalid","Receiver phone number is invalid. Please enter a valid number."
 "Unexpected API response: Result is not int.","Unexpected API response: Result is not int."
 "Default Labels Settings","Default Labels Settings"
+"The requested document is not available.","The requested document is not available."
+"Unable to save the selected parcel shop.","Unable to save the selected parcel shop."
+"The selected pickup point could not be saved. Reload the page and choose it again.","The selected pickup point could not be saved. Reload the page and choose it again."

@@ -13,6 +13,8 @@ use GlsPoland\Shipping\Config\Config;
 
 class Check extends Action
 {
+    public const ADMIN_RESOURCE = 'Magento_Shipping::carriers';
+
     /** @var JsonFactory */
     protected JsonFactory $resultJsonFactory;
 

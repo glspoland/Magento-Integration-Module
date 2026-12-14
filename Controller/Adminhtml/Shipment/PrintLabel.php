@@ -16,6 +16,24 @@ use Zend_Pdf;
 
 class PrintLabel extends Action
 {
+    public const ADMIN_RESOURCE = 'Magento_Sales::shipment';
+
+    /**
+     * Shipment columns that may be downloaded, i.e. those linked from GlsShipping block.
+     */
+    private const ALLOWED_COLUMN_NAMES = [
+        'gls_poland_preparing_box_ident',
+        'gls_poland_preparing_box_customs_dec',
+        'gls_poland_pickup_ident',
+        'gls_poland_pickup_parcels_labels',
+        'gls_poland_pickup_receipt',
+        'gls_poland_pickup_consign_pods',
+        'gls_poland_pickup_consign_customs_dec',
+    ];
+
+    private const FILE_NAME_MAX_LENGTH = 64;
+    private const DEFAULT_FILE_NAME = 'label';
+
     /**
      * @var ShipmentLoader
      */
@@ -66,6 +84,18 @@ class PrintLabel extends Action
             );
         }
 
+        if (!in_array($columnName, self::ALLOWED_COLUMN_NAMES, true)) {
+            $this->messageManager->addErrorMessage(__('The requested document is not available.'));
+
+            return $this->_redirect(
+                'adminhtml/order_shipment/view',
+                ['shipment_id' => $shipmentId]
+            );
+        }
+
+        // file_name[]=... arrives as an array: never cast it (warning / "Array"), use the default name.
+        $fileName = $this->sanitizeFileName(is_string($fileName) ? $fileName : '');
+
         try {
             $this->shipmentLoader->setShipmentId($shipmentId);
             $shipment = $this->shipmentLoader->load();
@@ -108,5 +138,19 @@ class PrintLabel extends Action
             'adminhtml/order_shipment/view',
             ['shipment_id' => $shipmentId]
         );
+    }
+
+    /**
+     * Keep only characters safe for a Content-Disposition file name.
+     *
+     * @param string $fileName
+     * @return string
+     */
+    private function sanitizeFileName(string $fileName): string
+    {
+        $fileName = (string)preg_replace('/[^A-Za-z0-9_-]/', '', $fileName);
+        $fileName = substr($fileName, 0, self::FILE_NAME_MAX_LENGTH);
+
+        return $fileName !== '' ? $fileName : self::DEFAULT_FILE_NAME;
     }
 }

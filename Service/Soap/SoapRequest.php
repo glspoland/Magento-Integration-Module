@@ -1168,11 +1168,19 @@ class SoapRequest
     public function getServicesGuaranteed(string $zipcode): ?ServiceBOOL
     {
         try {
+            $session = $this->soapSession->getSoapSession();
+
+            // Login failed (already logged by SoapSession): calling GLS again without a session
+            // would only add a second slow failure to the rate request.
+            if ($session === null) {
+                return null;
+            }
+
             $response = $this->soapClient->getSoapClient()->__soapCall(
                 "adeServices_GetGuaranteed",
                 [
                     'parameters' => [
-                        'session' => $this->soapSession->getSoapSession(),
+                        'session' => $session,
                         'zipcode' => $zipcode
                     ]
                 ]

@@ -4,9 +4,9 @@ define([
     'jquery',
     'Magento_Ui/js/modal/modal',
     'mage/translate',
-    'mage/url',
+    'Magento_Ui/js/modal/alert',
     'SzybkaPaczkaMap'
-], function (ko, Component, $, modal, $t, url) {
+], function (ko, Component, $, modal, $t, alert) {
     'use strict';
 
     return Component.extend({
@@ -33,6 +33,7 @@ define([
             countryInputSelector: '#order-billing_address_country_id',
             getShippingMethodsButtonSelector: '#order-shipping-method-summary .action-default',
             choosePointSelector: '.action.choose-point',
+            saveUrl: '',
             countryId: ko.observable(''),
             parcelWeight: ko.observable('')
         },
@@ -145,27 +146,37 @@ define([
             this.fillInputValidate(parcelShopId);
             localStorage.setItem(this.glsParcelPointDatalocalStorageKey, JSON.stringify(glsParcelData));
 
-            return new Promise(function(resolve, reject) {
-                var orderConfigData = $('#edit_form').attr('data-order-config');
-                var orderConfig = JSON.parse(orderConfigData);
-                var quoteId = orderConfig.quote_id ? orderConfig.quote_id : null;
+            var self = this;
+            var saveUrl = this.saveUrl;
 
+            return new Promise(function(resolve, reject) {
+                // Not saved on the quote (error, expired session or key, missing permission): clear the
+                // value the order form validates, so the order cannot be placed without a parcel shop.
+                var onFailure = function() {
+                    $(self.glsInputValidateSelector).val('');
+                    self.removeParcelDataLocalStorage();
+                    alert({
+                        title: $t('GLS pickup point'),
+                        content: $t('The selected pickup point could not be saved. Reload the page and choose it again.')
+                    });
+                    reject('false');
+                };
+
+                // Admin route (ACL + secret key); the quote is taken from the admin order-create session.
                 $.ajax({
                     type: "POST",
-                    url: url.build('/gls_poland/parcelshop/save'),
+                    url: saveUrl,
                     data: {
-                        'gls_poland_parcel_shop_id': parcelShopId,
-                        'scope': 'backend',
-                        'quote_id': quoteId
+                        'gls_poland_parcel_shop_id': parcelShopId
                     },
                     dataType: 'json'
                 }).done(function(data) {
-                    if (data.status === 1) {
+                    if (data && data.status === 1) {
                         resolve('true');
                     } else {
-                        reject('false');
+                        onFailure();
                     }
-                });
+                }).fail(onFailure);
             });
         },
 

@@ -28,6 +28,8 @@ use Netresearch\ShippingCore\Api\LabelStatus\LabelStatusManagementInterface;
 
 class CreatePickup extends Action
 {
+    public const ADMIN_RESOURCE = 'Magento_Sales::shipment';
+
     private const PREPARING_BOX_ID_COLUMN_NAME = 'gls_poland_preparing_box_id';
     private const PREPARING_BOX_IDENT_COLUMN_NAME = 'gls_poland_preparing_box_ident';
     private const PREPARING_BOX_CUSTOMS_DEC_COLUMN_NAME = 'gls_poland_preparing_box_customs_dec';

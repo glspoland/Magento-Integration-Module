@@ -20,6 +20,11 @@ class Save extends Action
 {
     public const PARCEL_SHOP_ID_COLUMN_NAME = 'gls_poland_parcel_shop_id';
     public const SCOPE = 'scope';
+    public const SCOPE_FRONTEND = 'frontend';
+    /**
+     * @deprecated The storefront must not load quotes by id; the admin flow has its own controller.
+     * @see \GlsPoland\Shipping\Controller\Adminhtml\ParcelShop\Save
+     */
     public const QUOTE_ID = 'quote_id';
     public const ADMIN_RESOURCE = 'GlsPoland_Shipping::gls_courier';
 
@@ -38,7 +43,11 @@ class Save extends Action
     /** @var JsonFactory */
     protected JsonFactory $resultJsonFactory;
 
-    /** @var CartRepository */
+    /**
+     * @var CartRepository
+     * @deprecated The storefront must not load quotes by id; kept for constructor compatibility.
+     * @see \GlsPoland\Shipping\Controller\Adminhtml\ParcelShop\Save
+     */
     protected CartRepository $quoteResourceModel;
 
     /**
@@ -83,30 +92,25 @@ class Save extends Action
         try {
             $parcelShopId = (string)$this->request->getParam(self::PARCEL_SHOP_ID_COLUMN_NAME);
             $scope = (string)$this->request->getParam(self::SCOPE);
-            $quoteId = $this->request->getParam(self::QUOTE_ID);
 
-            if (!empty($parcelShopId)) {
-                $parcelShop = $this->apiHandler->getParcelShopSearchByID($parcelShopId);
+            // Storefront only ever updates the visitor's own checkout-session quote. The admin order-create
+            // flow uses Controller\Adminhtml\ParcelShop\Save; any quote_id sent here is ignored.
+            if ($parcelShopId === '' || $scope !== self::SCOPE_FRONTEND) {
+                return $result->setData(['status' => 0]);
+            }
 
-                if ($parcelShop !== null) {
-                    if ($scope === 'frontend') {
-                        $quote = $this->checkoutSession->getQuote();
-                    } elseif ($scope === 'backend' && !empty($quoteId)) {
-                        $quote = $this->quoteResourceModel->get($quoteId);
-                    } else {
-                        return $result->setData(['status' => 0]);
-                    }
+            $parcelShop = $this->apiHandler->getParcelShopSearchByID($parcelShopId);
 
-                    $this->checkoutProcessor->setParcelShop($parcelShop, $quote);
+            if ($parcelShop !== null) {
+                $this->checkoutProcessor->setParcelShop($parcelShop, $this->checkoutSession->getQuote());
 
-                    return $result->setData(['status' => 1]);
-                }
+                return $result->setData(['status' => 1]);
             }
         } catch (LocalizedException|NoSuchEntityException $e) {
             return $result->setData(
                 [
                     'status' => 0,
-                    'error' => $e->getMessage()
+                    'error' => __('Unable to save the selected parcel shop.')
                 ]
             );
         }

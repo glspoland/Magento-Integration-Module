@@ -139,3 +139,6 @@
 "err_cons_srv_sds_receiver_phone_is_invalid","Podany numer telefonu odbiorcy jest nieprawidłowy. Proszę wprowadzić poprawny numer."
 "Unexpected API response: Result is not int.","Nieoczekiwana odpowiedź API: Wynik nie jest typu int."
 "Default Labels Settings","Domyślne ustawienia etykiet"
+"The requested document is not available.","Żądany dokument nie jest dostępny."
+"Unable to save the selected parcel shop.","Nie udało się zapisać wybranego punktu odbioru."
+"The selected pickup point could not be saved. Reload the page and choose it again.","Nie udało się zapisać wybranego punktu odbioru. Odśwież stronę i wybierz go ponownie."
