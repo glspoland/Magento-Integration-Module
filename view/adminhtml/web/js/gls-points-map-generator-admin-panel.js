@@ -4,8 +4,9 @@ define([
     'jquery',
     'Magento_Ui/js/modal/modal',
     'mage/translate',
+    'Magento_Ui/js/modal/alert',
     'SzybkaPaczkaMap'
-], function (ko, Component, $, modal, $t) {
+], function (ko, Component, $, modal, $t, alert) {
     'use strict';
 
     return Component.extend({
@@ -145,9 +146,22 @@ define([
             this.fillInputValidate(parcelShopId);
             localStorage.setItem(this.glsParcelPointDatalocalStorageKey, JSON.stringify(glsParcelData));
 
+            var self = this;
             var saveUrl = this.saveUrl;
 
             return new Promise(function(resolve, reject) {
+                // Not saved on the quote (error, expired session or key, missing permission): clear the
+                // value the order form validates, so the order cannot be placed without a parcel shop.
+                var onFailure = function() {
+                    $(self.glsInputValidateSelector).val('');
+                    self.removeParcelDataLocalStorage();
+                    alert({
+                        title: $t('GLS pickup point'),
+                        content: $t('The selected pickup point could not be saved. Reload the page and choose it again.')
+                    });
+                    reject('false');
+                };
+
                 // Admin route (ACL + secret key); the quote is taken from the admin order-create session.
                 $.ajax({
                     type: "POST",
@@ -157,12 +171,12 @@ define([
                     },
                     dataType: 'json'
                 }).done(function(data) {
-                    if (data.status === 1) {
+                    if (data && data.status === 1) {
                         resolve('true');
                     } else {
-                        reject('false');
+                        onFailure();
                     }
-                });
+                }).fail(onFailure);
             });
         },
 

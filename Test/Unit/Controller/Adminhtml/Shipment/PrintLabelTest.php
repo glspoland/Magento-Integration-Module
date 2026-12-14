@@ -135,6 +135,26 @@ class PrintLabelTest extends TestCase
     }
 
     /**
+     * file_name[]=x must not be cast to string ("Array" + warning, an exception in developer mode).
+     *
+     * @return void
+     */
+    public function testArrayFileNameFallsBackToDefaultName(): void
+    {
+        $controller = $this->createController(
+            ['shipment_id' => 7, 'file_name' => ['x'], 'column_name' => 'gls_poland_pickup_ident']
+        );
+        $this->expectShipmentWithColumn('gls_poland_pickup_ident');
+
+        $this->fileFactory->expects($this->once())
+            ->method('create')
+            ->with('label(000000042).pdf')
+            ->willReturn($this->createMock(ResponseInterface::class));
+
+        $controller->execute();
+    }
+
+    /**
      * @dataProvider maliciousFileNameProvider
      * @param string $fileName
      * @param string $expectedBaseName

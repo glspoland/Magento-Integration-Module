@@ -93,7 +93,8 @@ class PrintLabel extends Action
             );
         }
 
-        $fileName = $this->sanitizeFileName((string)$fileName);
+        // file_name[]=... arrives as an array: never cast it (warning / "Array"), use the default name.
+        $fileName = $this->sanitizeFileName(is_string($fileName) ? $fileName : '');
 
         try {
             $this->shipmentLoader->setShipmentId($shipmentId);
